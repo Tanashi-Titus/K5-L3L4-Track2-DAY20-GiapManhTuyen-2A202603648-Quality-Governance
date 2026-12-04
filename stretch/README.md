@@ -1,6 +1,6 @@
 # Phần mở rộng
 
-Các điểm vào dưới đây là TODO chưa cài. Cách kiểm và tính điểm ở [STRETCH](../docs/STRETCH.md).
+Các điểm vào stretch dưới đây đã được triển khai. Công cụ ngoài cần thiết và cách xác minh từng mục được ghi ở [STRETCH](../docs/STRETCH.md).
 
 | Mã | Lệnh hoặc điểm vào | Bằng chứng |
 |---|---|---|
