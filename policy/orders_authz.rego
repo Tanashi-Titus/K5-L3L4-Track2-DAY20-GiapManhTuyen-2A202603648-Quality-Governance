@@ -14,7 +14,7 @@ allow if {
     input.request.region == input.principal.region
 }
 
-reason := "UNKNOWN_PRINCIPAL" if { input.principal == null }
+reason := "UNKNOWN_PRINCIPAL" if { object.get(input, "principal", null) == null }
 reason := "UNKNOWN_PRINCIPAL" if { input.principal != null; input.principal.principal_id != input.request.principal_id }
 reason := "ROLE_DENIED" if { input.principal != null; input.principal.principal_id == input.request.principal_id; input.principal.role != "agent" }
 reason := "ACTION_DENIED" if { input.principal != null; input.principal.principal_id == input.request.principal_id; input.principal.role == "agent"; input.request.action != "read" }
@@ -25,3 +25,5 @@ reason := "ALLOW_REGION" if { allow }
 
 decision := {"allow": true, "reason": reason, "region": input.principal.region} if { allow }
 decision := {"allow": false, "reason": reason} if { not allow }
+
+region := input.principal.region if { allow }

@@ -2,7 +2,7 @@
 
 Chọn sau các checkpoint core. Điểm cộng tối đa 10. Các đầu vào dưới đây dùng fixture tổng hợp.
 
-Các điểm vào S1–S14 đã được triển khai trong repo. Phép kiểm có phụ thuộc Great Expectations, datacontract-cli/uv, OPA, Marquez và MLflow cần cài/chạy công cụ tương ứng trước khi xác nhận bằng kiểm tích hợp. `stretch/ol_facets.py` là helper dùng chung cho S11–S12.
+Mọi phần mở rộng đều là TODO chưa cài: `stretch/gx_suite.py` (S1), `stretch/dcc_parity.py` (S2), `policy/orders_authz.rego` (S3), `stretch/replay_lineage.py` (S4), `stretch/draft_contract.py` và `stretch/draft_review.py` (S5), `stretch/volume.py` (S6), `stretch/training_gate.py` (S7), `stretch/erasure.py` (S8), `stretch/unit_drift.py` (S9), `stretch/escalation.py` (S10), `stretch/orchestrated_lineage.py` (S11), `stretch/training_lineage.py` (S12), `stretch/quality_metrics.py` (S13), `stretch/retention.py` (S14). `stretch/ol_facets.py` là helper có sẵn, không phải TODO.
 
 `evaluate.py` không tính điểm cộng. Giảng viên xác nhận bonus bằng cách chạy lại phép kiểm trong `tests/stretch/` và đối chiếu tệp bằng chứng; phép kiểm báo `skipped` không được tính. Định dạng giá trị trả về nằm trong docstring của từng hàm.
 
