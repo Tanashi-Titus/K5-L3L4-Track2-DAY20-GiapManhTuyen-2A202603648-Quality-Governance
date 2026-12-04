@@ -6,6 +6,11 @@ bằng tay để hiểu nó; khi làm thật có thể dùng prometheus-client (
 """
 
 ACTION_LEVEL = {"PASS": 0, "WARN": 1, "QUARANTINE": 2, "HOLD": 3}
+from datetime import timezone
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from lib.clock import parse_utc
 
 
 def render_metrics(rules: list, batch_action: str, finished_at: str) -> str:
@@ -20,11 +25,29 @@ def render_metrics(rules: list, batch_action: str, finished_at: str) -> str:
     Nhãn sắp theo tên; giá trị nhãn thoát \\ thành \\\\, " thành \\" và xuống dòng thành \\n.
     Mẫu trong cùng họ sắp theo rule_id. Văn bản kết thúc bằng một ký tự xuống dòng.
     """
-    raise NotImplementedError("TODO S13: render_metrics")
+    if batch_action not in ACTION_LEVEL: raise ValueError("invalid action")
+    names={"n20_quality_rule_pass_ratio":"Quality pass ratio per rule","n20_quality_rule_eligible_rows":"Eligible rows per rule","n20_quality_batch_action_level":"Batch action severity level","n20_quality_last_success_timestamp_seconds":"Last successful batch timestamp"}
+    out=[]
+    def esc(v): return str(v).replace("\\","\\\\").replace('"','\\"').replace("\n","\\n")
+    def family(name, samples):
+        out.extend([f"# HELP {name} {names[name]}",f"# TYPE {name} gauge"])
+        out.extend(samples)
+    family("n20_quality_rule_pass_ratio",[f'n20_quality_rule_pass_ratio{{dimension="{esc(r["dimension"])}",rule_id="{esc(r["rule_id"])}"}} {r["pass_rate"]/100:.4g}' for r in sorted(rules,key=lambda x:x["rule_id"]) if r["pass_rate"] is not None])
+    family("n20_quality_rule_eligible_rows",[f'n20_quality_rule_eligible_rows{{dimension="{esc(r["dimension"])}",rule_id="{esc(r["rule_id"])}"}} {r["eligible_count"]}' for r in sorted(rules,key=lambda x:x["rule_id"])])
+    family("n20_quality_batch_action_level",[f"n20_quality_batch_action_level {ACTION_LEVEL[batch_action]}"])
+    if batch_action in {"PASS","WARN"}: family("n20_quality_last_success_timestamp_seconds",[f"n20_quality_last_success_timestamp_seconds {parse_utc(finished_at).timestamp()}"])
+    return "\n".join(out)+"\n"
 
 
 def push_metrics(text: str, gateway_url: str, job: str = "n20_quality") -> int:
     """Tùy chọn, cần Pushgateway (compose profile obs). Gửi PUT {gateway_url}/metrics/job/{job}
     với Content-Type "text/plain; version=0.0.4". Trả mã HTTP. Chỉ chạy với địa chỉ 127.0.0.1.
     """
-    raise NotImplementedError("TODO S13: push_metrics")
+    from urllib.parse import urlsplit
+    parsed=urlsplit(gateway_url)
+    if parsed.hostname not in {"127.0.0.1","localhost","::1"}: raise ValueError("Pushgateway must be local")
+    url=gateway_url.rstrip("/")+"/metrics/job/"+quote(job,safe="")
+    req=Request(url,data=text.encode(),method="PUT",headers={"Content-Type":"text/plain; version=0.0.4"})
+    try:
+        with urlopen(req,timeout=5) as resp: return resp.status
+    except HTTPError as exc: return exc.code

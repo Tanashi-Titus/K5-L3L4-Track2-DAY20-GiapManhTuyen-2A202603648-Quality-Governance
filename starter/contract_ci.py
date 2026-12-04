@@ -23,9 +23,48 @@ def classify_changes(base: Contract, proposed: Contract) -> list[Change]:
     for field in sorted(new.keys() - old.keys()):
         classification = "BREAKING" if new[field].get("required") else "COMPATIBLE"
         changes.append(Change(field, "ADD", classification, after=new[field]))
-    # Cột chung: dùng logical_type, enum, required, description, classification.
-    # Khóa chính: so contract_primary_key(base) với contract_primary_key(proposed).
-    raise NotImplementedError("TODO CP3: classify_changes")
+
+    for field in sorted(old.keys() & new.keys()):
+        before, after = old[field], new[field]
+
+        before_type, after_type = logical_type(before), logical_type(after)
+        if before_type != after_type:
+            classification = ("COMPATIBLE" if (before_type, after_type) == ("int", "bigint")
+                              else "BREAKING")
+            changes.append(Change(field, "TYPE", classification, before_type, after_type))
+
+        before_required = bool(before.get("required", False))
+        after_required = bool(after.get("required", False))
+        if before_required != after_required:
+            classification = "BREAKING" if after_required else "COMPATIBLE"
+            changes.append(Change(field, "REQUIRED", classification,
+                                  before_required, after_required))
+
+        before_enum, after_enum = enum(before), enum(after)
+        if before_enum != after_enum:
+            old_values = set(before_enum) if before_enum is not None else None
+            new_values = set(after_enum) if after_enum is not None else None
+            # Removing allowed values is breaking; adding values or removing a
+            # restriction is compatible for existing readers.
+            classification = ("BREAKING" if new_values is not None and
+                              (old_values is None or not old_values <= new_values)
+                              else "COMPATIBLE")
+            changes.append(Change(field, "ENUM", classification,
+                                  before_enum, after_enum))
+
+        for property_name, kind in (("description", "DESCRIPTION"),
+                                    ("classification", "CLASSIFICATION")):
+            if before.get(property_name) != after.get(property_name):
+                changes.append(Change(field, kind, "COMPATIBLE",
+                                      before.get(property_name), after.get(property_name)))
+
+    before_key = contract_primary_key(base)
+    after_key = contract_primary_key(proposed)
+    if before_key != after_key:
+        changes.append(Change("primaryKey", "PRIMARY_KEY", "BREAKING",
+                              before_key, after_key))
+
+    return changes
 
 
 def required_bump(changes: list[Change]) -> Literal["major", "minor", "patch"]:
@@ -36,7 +75,11 @@ def required_bump(changes: list[Change]) -> Literal["major", "minor", "patch"]:
 
     Khi bị kẹt, xem docs/PSEUDOCODE.md và Ch4 s32–s44, Ch6 s59–s66 và s95.
     """
-    raise NotImplementedError("TODO CP3: required_bump")
+    if any(change.classification == "BREAKING" for change in changes):
+        return "major"
+    if any(change.kind != "DESCRIPTION" for change in changes):
+        return "minor"
+    return "patch"
 
 
 def contract_gate(base: Contract, proposed: Contract, migration: Migration | None,
@@ -58,4 +101,41 @@ def contract_gate(base: Contract, proposed: Contract, migration: Migration | Non
             or base.document["id"] != proposed.document["id"]):
         return CiResult("BLOCK", "INVALID_CONTRACT")
     changes = classify_changes(base, proposed)
-    raise NotImplementedError("TODO CP3: contract_gate")
+    base_version = version(base)
+    proposed_version = version(proposed)
+    required = required_bump(changes)
+    major_bump = proposed_version[0] > base_version[0]
+
+    if any(change.classification == "BREAKING" for change in changes) and not major_bump:
+        return CiResult("BLOCK", "BREAKING_REQUIRES_MAJOR", changes=changes)
+
+    if proposed_version <= base_version:
+        return CiResult("BLOCK", "VERSION_BUMP_TOO_SMALL", changes=changes)
+    if not major_bump:
+        if required == "major":
+            return CiResult("BLOCK", "BREAKING_REQUIRES_MAJOR", changes=changes)
+        if required == "minor" and proposed_version[1] <= base_version[1]:
+            return CiResult("BLOCK", "VERSION_BUMP_TOO_SMALL", changes=changes)
+
+    if major_bump:
+        approved = {
+            approval.consumer_id for approval in trusted_approvals
+            if approval.to_version == proposed.document["version"]
+            and approval.candidate_sha256 == proposed.sha256
+        }
+        if not ownership.required_consumers <= approved:
+            return CiResult("BLOCK", "MISSING_CONSUMER_APPROVAL", changes=changes)
+        if not migration_matches(base, proposed, migration):
+            return CiResult("BLOCK", "MIGRATION_MISMATCH", changes=changes)
+
+    fixture_check = "PASS" if fixture_valid(
+        proposed, rows, migration if major_bump else None
+    ) else "FAIL"
+    if fixture_check == "FAIL":
+        return CiResult("BLOCK", "FIXTURE_FAILED", fixture_check, changes)
+    return CiResult(
+        "PASS",
+        "MIGRATION_VERIFIED" if major_bump else "COMPATIBLE_CHANGE",
+        fixture_check,
+        changes,
+    )

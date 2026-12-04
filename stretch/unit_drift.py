@@ -6,7 +6,10 @@ def classify_unit_change(base_props: list, candidate_props: list) -> list:
 
     Khi bị kẹt, xem Track 5 Ngày 4, tình huống km → m.
     """
-    raise NotImplementedError("TODO S9: classify_unit_change")
+    def units(props):
+        return {p["name"]: next((x.get("value") for x in p.get("customProperties",[]) if x.get("property")=="unit"),None) for p in props}
+    a,b=units(base_props),units(candidate_props)
+    return [{"column":k,"from":a[k],"to":b[k],"change":"major"} for k in sorted(a.keys()&b.keys()) if a[k]!=b[k]]
 
 
 def unit_drift_check(baseline: list, observed: list, low: float = 0.5, high: float = 2.0) -> dict:
@@ -14,4 +17,12 @@ def unit_drift_check(baseline: list, observed: list, low: float = 0.5, high: flo
     Trả {"median_ratio": float làm tròn 3 chữ số hoặc None, "action": "PASS" | "BLOCK" | "NO_DATA"}.
     Danh sách rỗng hoặc trung vị nền bằng 0 cho NO_DATA. Tỷ lệ ngoài [low, high] cho BLOCK.
     """
-    raise NotImplementedError("TODO S9: unit_drift_check")
+    if not 0<low<=high: raise ValueError("invalid bounds")
+    if not baseline or not observed: return {"median_ratio":None,"action":"NO_DATA"}
+    if any(not isinstance(x,(int,float)) or not isfinite(x) for x in baseline+observed): raise ValueError("invalid values")
+    base,obs=median(baseline),median(observed)
+    if base==0: return {"median_ratio":None,"action":"NO_DATA"}
+    ratio=obs/base
+    return {"median_ratio":round(ratio,3),"action":"PASS" if low<=ratio<=high else "BLOCK"}
+from statistics import median
+from math import isfinite

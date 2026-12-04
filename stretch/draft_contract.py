@@ -21,7 +21,27 @@ def run(out):
 
     Khi bị kẹt, xem docs/PSEUDOCODE.md và B-M1 s97.
     """
-    raise NotImplementedError("TODO S5: run")
+    out=Path(out); out.mkdir(parents=True,exist_ok=True)
+    # Keep only a small, field-filtered sample; never send free-text notes or identifiers.
+    events=read_jsonl(DATA/"integration"/"order_events.jsonl")[:50]
+    sample=[]
+    for e in events:
+        row=e.get("after",{})
+        sample.append({k:row.get(k) for k in ("status","amount_vnd","currency") if k in row})
+    orders=load_contract(CONTRACTS/"orders.odcs.yaml"); customers=load_contract(CONTRACTS/"customers.odcs.yaml")
+    prompt="Create an ODCS 3.2 DataContract YAML draft for orders from this filtered sample. Return YAML only.\n"+canonical(sample)
+    answer=draft([{"role":"user","content":prompt}],out)
+    try:
+        text=answer.strip()
+        if text.startswith("```"):
+            text=text.split("\n",1)[1].rsplit("```",1)[0]
+        document=yaml.safe_load(text)
+        issues=review(document,orders,customers)
+        write_text(out/"draft_contract.yaml",text.rstrip()+"\n")
+    except (yaml.YAMLError,AttributeError,TypeError,KeyError,IndexError):
+        issues=["INVALID_DRAFT"]; write_text(out/"draft_contract.yaml",answer.rstrip()+"\n")
+    write_json(out/"draft_review.json",{"issues":issues})
+    return issues
 
 
 if __name__ == "__main__":

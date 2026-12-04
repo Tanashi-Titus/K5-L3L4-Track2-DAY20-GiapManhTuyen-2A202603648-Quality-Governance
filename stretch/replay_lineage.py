@@ -21,7 +21,18 @@ def replay(events, url, out):
 
     Khi bị kẹt, xem docs/PSEUDOCODE.md và Ch7 s75–s82.
     """
-    raise NotImplementedError("TODO S4: replay")
+    from urllib.request import Request, urlopen
+    from urllib.error import HTTPError
+    events=read_jsonl(events); codes=[]; jobs=set()
+    for event in events:
+        validate(event)
+        jobs.add((event["job"]["namespace"],event["job"]["name"],event["run"]["runId"]))
+        req=Request(url,data=canonical(event).encode(),method="POST",headers={"Content-Type":"application/json"})
+        try:
+            with urlopen(req,timeout=15) as resp: codes.append(resp.status)
+        except HTTPError as exc: codes.append(exc.code)
+    write_json(out,{"jobs":[{"namespace":n,"name":j,"runId":r} for n,j,r in sorted(jobs)],"http_status":codes})
+    return codes
 
 
 if __name__ == "__main__":

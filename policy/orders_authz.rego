@@ -3,12 +3,25 @@ package orders_authz
 import rego.v1
 
 default allow := false
-default reason := "TODO S3: orders_authz"
 
 allow if {
-    # TODO S3: replace the deny guard with checks on the trusted principal and request.
-    false
+    input.principal != null
+    input.principal.principal_id == input.request.principal_id
+    input.principal.role == "agent"
+    input.request.action == "read"
+    input.request.resource == "orders_agent"
+    input.principal.region in {"NORTH", "CENTRAL", "SOUTH"}
+    input.request.region == input.principal.region
 }
 
-# TODO S3: return the policy reason in precedence order.
-# TODO S3: expose the trusted principal region only for an allowed decision.
+reason := "UNKNOWN_PRINCIPAL" if { input.principal == null }
+reason := "UNKNOWN_PRINCIPAL" if { input.principal != null; input.principal.principal_id != input.request.principal_id }
+reason := "ROLE_DENIED" if { input.principal != null; input.principal.principal_id == input.request.principal_id; input.principal.role != "agent" }
+reason := "ACTION_DENIED" if { input.principal != null; input.principal.principal_id == input.request.principal_id; input.principal.role == "agent"; input.request.action != "read" }
+reason := "RESOURCE_DENIED" if { input.principal != null; input.principal.principal_id == input.request.principal_id; input.principal.role == "agent"; input.request.action == "read"; input.request.resource != "orders_agent" }
+reason := "REGION_DENIED" if { input.principal != null; input.principal.principal_id == input.request.principal_id; input.principal.role == "agent"; input.request.action == "read"; input.request.resource == "orders_agent"; not input.principal.region in {"NORTH", "CENTRAL", "SOUTH"} }
+reason := "REGION_DENIED" if { input.principal != null; input.principal.principal_id == input.request.principal_id; input.principal.role == "agent"; input.request.action == "read"; input.request.resource == "orders_agent"; input.principal.region in {"NORTH", "CENTRAL", "SOUTH"}; input.request.region != input.principal.region }
+reason := "ALLOW_REGION" if { allow }
+
+decision := {"allow": true, "reason": reason, "region": input.principal.region} if { allow }
+decision := {"allow": false, "reason": reason} if { not allow }

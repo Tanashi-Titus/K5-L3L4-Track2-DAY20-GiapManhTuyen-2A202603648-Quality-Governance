@@ -20,7 +20,27 @@ def erasure_plan(assets, source, *, effective_date):
 
     Khi bị kẹt, xem docs/PSEUDOCODE.md và Ch7 s73 và s75–s77.
     """
-    raise NotImplementedError("TODO S8: erasure_plan")
+    by_id={a["id"]:a for a in assets}; children=defaultdict(list)
+    for a in assets:
+        for p in a.get("parent_ids",[]): children[p].append(a["id"])
+    actions=[]; seen=set(); queue=deque([source]); cycle=False
+    while queue:
+        current=queue.popleft()
+        if current in seen: cycle=True; continue
+        seen.add(current); asset=by_id.get(current)
+        if asset and asset.get("contains_customer_id",True):
+            owner=asset.get("owner")
+            if not owner: action,reason="escalate","MISSING_OWNER"
+            elif asset.get("legal_hold"): action,reason="retain_legal_hold","LEGAL_HOLD"
+            else: action,reason="delete","PERSONAL_DATA"
+            actions.append({"asset_id":current,"action":action,"reason_code":reason,"effective_date":effective_date,"owner":owner})
+        for child in sorted(children.get(current,[])):
+            if child in seen: cycle=True
+            else: queue.append(child)
+    if cycle:
+        for a in actions:
+            if a["action"]=="delete": a["action"],a["reason_code"]="escalate","LINEAGE_CYCLE"
+    return {"actions":actions,"audit":[x|{"event":"erasure_decision"} for x in actions]}
 
 
 if __name__ == "__main__":
